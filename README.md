@@ -77,6 +77,13 @@ modal volume get nodes-data processed/data_flow.csv -        # straight to stdou
 modal volume get nodes-data processed/split_patients.csv -
 ```
 
+Then check the copy. A block lost in transfer reads back as zeros, in a file of
+the right size that opens without an error, so nothing else will tell you:
+
+```bash
+(cd processed && sha256sum -c SHA256SUMS)    # every line must end in OK
+```
+
 ### Trying it first, locally
 
 `dry_run.py` runs the same functions on four real series on a CPU, so the code
@@ -153,6 +160,7 @@ processed/
   meta_{train,val,test}.csv      one row per slice, 12 columns
   split_patients.csv             patient_id, split, has_nodule_patient
   data_flow.csv                  count surviving each criterion
+  SHA256SUMS                     checksum of every file above, written by pack
   per_scan/                      per-scan intermediates, kept for re-packing
 results/verify/
   verify_report.csv              one row per check
@@ -194,7 +202,8 @@ loses earlier rows. Columns: `timestamp_utc`, `stage`, `worker`, `step`,
 
 ## The verify stage
 
-Twelve groups of checks, reading only what the pipeline produced. A **FAIL**
+Thirteen groups of checks, reading only what the pipeline produced, and every
+slice of it. A **FAIL**
 aborts the pipeline; an **INFO** row reports a figure without judging it.
 
 | # | Check | What it guarantees |
@@ -207,10 +216,11 @@ aborts the pipeline; an **INFO** row reports a figure without judging it.
 | 6 | image value range | images lie in [0, 1] after windowing |
 | 7 | mask values binary | masks and body masks contain only 0 and 1 |
 | 8 | inclusion criteria held | every retained slice meets the area threshold |
-| 9 | clean slices empty | `has_nodule = 0` slices really have empty masks |
-| 10 | body mask sane | plausible coverage, and it contains the nodule mask |
+| 9 | masks match metadata | `has_nodule = 0` slices have empty masks, `has_nodule = 1` slices do not, and the mask area equals the recorded area |
+| 10 | body mask sane | plausible coverage, never empty, and it contains the nodule mask |
 | 11 | physical spacing present | spacing values are positive |
 | 12 | data flow adds up | `data_flow.csv` totals match the packed slices |
+| 13 | checksums match | every file is still what `pack` wrote; INFO if the data was packed before checksums existed |
 
 ---
 
@@ -219,11 +229,12 @@ aborts the pipeline; an **INFO** row reports a figure without judging it.
 | Path | Lines | Purpose |
 |---|---|---|
 | `modal_app.py` | 182 | Modal entry point: image definition, one function per unit of work, and the `--stage` driver. Pins dependency versions and fails the image build if any import is broken. |
-| `dry_run.py` | 172 | Local CPU dry-run of all three stages on four real series; opens every output and writes `dryrun_report.csv`. |
+| `dry_run.py` | 173 | Local CPU dry-run of all three stages on four real series; opens every output and writes `dryrun_report.csv`. |
 | `nodes_lib/config.py` | 78 | Every setting in one dataclass: TCIA endpoint, inclusion criteria, windowing, clean-slice selection, split fractions, seed, and derived paths. |
 | `nodes_lib/download.py` | 142 | Stage 0. Joins the pylidc scan table with the TCIA series list into `manifest.csv`, then downloads and unpacks each series with retries, skipping any already complete. |
-| `nodes_lib/preprocess.py` | 296 | Stage 1. Per scan: clusters annotations into nodules, applies the three-level criteria, builds consensus and body masks, windows intensities, and writes per-scan intermediates. Then `pack` aggregates them, writes `data_flow.csv`, makes the stratified patient split, and assembles the large arrays with memory mapping. |
-| `nodes_lib/verify.py` | 177 | Stage 2. The twelve integrity checks above. |
+| `nodes_lib/preprocess.py` | 302 | Stage 1. Per scan: clusters annotations into nodules, applies the three-level criteria, builds consensus and body masks, windows intensities, and writes per-scan intermediates. Then `pack` aggregates them, writes `data_flow.csv`, makes the stratified patient split, and assembles the large arrays with memory mapping. |
+| `nodes_lib/verify.py` | 230 | Stage 2. The thirteen integrity checks above. |
+| `nodes_lib/checksums.py` | 51 | Writes and checks `SHA256SUMS`, in the format `sha256sum -c` reads. |
 | `nodes_lib/progress.py` | 136 | CSV progress logging with ETA and running metrics, plus the log merger. |
 | `nodes_lib/compat.py` | 37 | Shims so pylidc 0.2.3 runs on Python 3.12 and NumPy ≥ 1.24: restores the removed `np.int`/`np.float`/`np.bool` aliases and `configparser.SafeConfigParser`, and writes the `~/.pylidcrc` pointing at the DICOM root. |
 | `nodes_lib/__init__.py` | 8 | Package docstring and version. Imports nothing heavy. |

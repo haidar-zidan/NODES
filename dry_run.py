@@ -30,6 +30,7 @@ EXPECTED = [
     "processed/bodies_train.npy", "processed/meta_train.csv",
     "processed/images_val.npy", "processed/meta_val.csv",
     "processed/images_test.npy", "processed/meta_test.csv",
+    "processed/SHA256SUMS",
     "results/verify/verify_report.csv",
     "results/verify/verify_summary.json",
     "logs/progress_all.csv",

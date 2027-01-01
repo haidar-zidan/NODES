@@ -21,6 +21,7 @@ import statistics
 import numpy as np
 import pandas as pd
 
+from .checksums import RELEASE_FILES, write_checksums
 from .compat import import_pylidc
 
 STAT_KEYS = ["scans", "excluded_thickness", "clusters", "fail_readers",
@@ -237,7 +238,8 @@ def _split_patients(patients, fractions, rng):
 
 
 def pack(cfg, progress):
-    """Aggregate per-scan outputs, write data_flow.csv, split and pack."""
+    """Aggregate per-scan outputs, write data_flow.csv, split and pack, then
+    record a checksum of every file written."""
     import glob
     progress.start("pack_scan", 0)
     recs = []
@@ -293,4 +295,8 @@ def pack(cfg, progress):
         meta.to_csv(os.path.join(cfg.processed_dir, f"meta_{split}.csv"), index=False)
         progress.done(metrics={"slices": n, "patients": len({r['patient_id'] for r in members}),
                                "nodule_slices": int(meta["has_nodule"].sum()) if n else 0})
+
+    progress.start("pack_checksums", len(RELEASE_FILES))
+    write_checksums(cfg.processed_dir)
+    progress.done("SHA256SUMS written")
     return agg
