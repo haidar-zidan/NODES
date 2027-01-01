@@ -1,9 +1,9 @@
-# virtualenv dan cache
+# virtualenv and caches
 .venv/
 __pycache__/
 *.pyc
 
-# data: diterbitkan terpisah, bukan lewat Git
+# data: published separately, not through Git
 *.npy
 *.npz
 processed/
@@ -11,6 +11,6 @@ raw/
 logs/
 results/
 
-# kredensial
+# credentials
 .env
 *.env
