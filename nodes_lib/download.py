@@ -1,8 +1,7 @@
 """Stage 0: download the CT series of LIDC-IDRI from TCIA (public NBIA v1 API).
 
-Only the 1018 series that carry pylidc annotations are downloaded. Files are
-stored as raw/LIDC-IDRI/<PatientID>/<StudyUID>/<SeriesUID>/*.dcm, the layout
-pylidc looks up first."""
+Only the 1018 series in the pylidc database are downloaded. Files are stored as
+raw/LIDC-IDRI/<PatientID>/<StudyUID>/<SeriesUID>/*.dcm, the layout pylidc uses."""
 import csv
 import os
 import shutil
@@ -26,7 +25,7 @@ def series_dir(cfg, row):
 def build_manifest(cfg, progress):
     """Join the pylidc scan table with the TCIA series list."""
     progress.start("manifest", 2, "querying pylidc and TCIA")
-    pl, _ = import_pylidc(cfg.raw_dir)
+    pl, _ = import_pylidc()
     scans = pl.query(pl.Scan).all()
     progress.update(1, f"{len(scans)} scans in pylidc")
     r = requests.get(f"{cfg.tcia_base}/getSeries",
@@ -63,8 +62,20 @@ def build_manifest(cfg, progress):
     return rows
 
 
-def read_manifest(cfg):
-    with open(os.path.join(cfg.root, "manifest.csv"), newline="", encoding="utf-8") as fh:
+def load_rows(cfg, progress):
+    """The series list: from an existing manifest, next to the output or next to
+    the raw files, and built only if there is none."""
+    for folder in (cfg.root, cfg.raw_root):
+        path = os.path.join(folder, "manifest.csv")
+        if folder and os.path.exists(path):
+            rows = read_manifest(path)
+            progress.info(f"series list read from {path}", {"series": len(rows)})
+            return rows
+    return build_manifest(cfg, progress)
+
+
+def read_manifest(path):
+    with open(path, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     for r in rows:
         r["image_count"] = int(r["image_count"])

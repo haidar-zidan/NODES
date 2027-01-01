@@ -128,6 +128,7 @@ def merge_progress_logs(logs_dir, out_name="progress_all.csv"):
         with open(p, newline="", encoding="utf-8") as fh:
             rows.extend(csv.DictReader(fh))
     rows.sort(key=lambda r: r["timestamp_utc"])
+    os.makedirs(logs_dir, exist_ok=True)
     out = os.path.join(logs_dir, out_name)
     with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)

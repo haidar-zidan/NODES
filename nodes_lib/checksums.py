@@ -11,7 +11,8 @@ import os
 
 CHECKSUM_FILE = "SHA256SUMS"
 SPLITS = ("train", "val", "test")
-RELEASE_FILES = (["data_flow.csv", "split_patients.csv"]
+RELEASE_FILES = (["data_flow.csv", "split_patients.csv", "nodules.csv", "scans.csv",
+                  "build_info.json"]
                  + [f"meta_{s}.csv" for s in SPLITS]
                  + [f"{k}_{s}.npy" for s in SPLITS for k in ("images", "masks", "bodies")])
 

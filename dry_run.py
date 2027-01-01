@@ -3,8 +3,8 @@
 It calls exactly the functions modal_app.py calls on Modal, so a pass here
 means the code path works before any Modal credit is spent. Four real
 LIDC-IDRI series are downloaded from TCIA: three that carry a nodule meeting
-the inclusion criteria and one with no annotations, so both the positive and
-the clean-slice paths run.
+the inclusion criteria and one without a nodule contour, so both the positive
+and the negative-slice paths run.
 
     python dry_run.py --root /path/to/empty/dir
 
@@ -14,7 +14,6 @@ every output is readable.
 """
 import argparse
 import os
-import statistics
 import sys
 import time
 import traceback
@@ -26,6 +25,7 @@ EXPECTED = [
     "manifest.csv",
     "processed/data_flow.csv",
     "processed/split_patients.csv",
+    "processed/nodules.csv", "processed/scans.csv", "processed/build_info.json",
     "processed/images_train.npy", "processed/masks_train.npy",
     "processed/bodies_train.npy", "processed/meta_train.csv",
     "processed/images_val.npy", "processed/meta_val.csv",
@@ -33,36 +33,38 @@ EXPECTED = [
     "processed/SHA256SUMS",
     "results/verify/verify_report.csv",
     "results/verify/verify_summary.json",
+    "results/verify/slice_sha256.csv",
+    "evaluation/images.npy", "evaluation/slices.csv",
+    "evaluation/nodule_slices.csv", "evaluation/reader_masks.npy",
     "logs/progress_all.csv",
 ]
 
 
-def select_series(cfg, rows, n_pos=3, n_clean=1):
+def select_series(cfg, rows, index, n_pos=3, n_negative=1):
     """Smallest series that will actually yield slices: three with a nodule
-    that passes every criterion, one with no annotations at all."""
+    that passes every criterion, one without a nodule contour."""
     from nodes_lib.compat import import_pylidc
-    pl, _ = import_pylidc(cfg.raw_dir)
-    pos, clean = [], []
+    from nodes_lib.preprocess import find_nodules
+    pl, _ = import_pylidc()
+    pos, negative = [], []
     for r in sorted(rows, key=lambda r: r["file_size_bytes"]):
         if r["slice_thickness_mm"] > cfg.max_slice_thickness_mm:
             continue
         if r["n_annotations"] == 0:
-            if len(clean) < n_clean:
-                clean.append(r)
+            if len(negative) < n_negative:
+                negative.append(r)
             continue
         if len(pos) >= n_pos or any(p["patient_id"] == r["patient_id"] for p in pos):
             continue
         scan = (pl.query(pl.Scan)
                 .filter(pl.Scan.series_instance_uid == r["series_uid"]).first())
-        for c in scan.cluster_annotations(verbose=False):
-            if (len(c) >= cfg.min_readers
-                    and statistics.median(a.diameter for a in c) >= max(cfg.min_diameter_mm, 6)
-                    and statistics.median_high(a.malignancy for a in c) >= cfg.min_malignancy):
-                pos.append(r)
-                break
-        if len(pos) >= n_pos and len(clean) >= n_clean:
+        readers = {int(a): k for a, k in index[r["series_uid"]]["reader"].items()}
+        if any(n["status"] == "qualifying" and n["median_diameter_mm"] >= 6
+               for n in find_nodules(cfg, scan, readers)):
+            pos.append(r)
+        if len(pos) >= n_pos and len(negative) >= n_negative:
             break
-    return pos + clean
+    return pos + negative
 
 
 def main():
@@ -75,8 +77,9 @@ def main():
     from nodes_lib.config import Config
     from nodes_lib.progress import Progress, merge_progress_logs
 
-    # Small settings, same code paths: four scans, four clean slices each.
-    cfg = Config(root=os.path.abspath(args.root), n_clean_slices=4)
+    # Small settings, same code paths: four scans, four negative slices, and a
+    # split of their own, so that no subset is empty.
+    cfg = Config(root=os.path.abspath(args.root), n_negative_slices=4, split_file="")
     os.makedirs(cfg.root, exist_ok=True)
 
     def P(stage, worker="main"):
@@ -102,27 +105,39 @@ def main():
         assert "gpu=" not in src, "preprocessing needs no GPU"
 
     def s_download():
-        from nodes_lib.download import build_manifest, download_rows
-        rows = build_manifest(cfg, P("download_manifest"))
-        state["rows"] = select_series(cfg, rows)
+        from nodes_lib.annotations import build_index, read_index
+        from nodes_lib.download import download_rows, load_rows
+        rows = load_rows(cfg, P("prepare"))
+        build_index(cfg, P("prepare"))
+        state["index"] = read_index(cfg)
+        state["rows"] = select_series(cfg, rows, state["index"])
         print("selected:", [(r["patient_id"], r["image_count"]) for r in state["rows"]])
         download_rows(cfg, state["rows"], P("download", "w000"))
 
     def s_preprocess():
         from nodes_lib.preprocess import pack, process_rows
-        process_rows(cfg, state["rows"], P("preprocess", "w000"))
+        res = process_rows(cfg, state["rows"], state["index"], P("preprocess", "w000"))
+        assert not res["failed"], res["failed"]
         pack(cfg, P("pack"))
 
     def s_verify():
         from nodes_lib.verify import run_verification
         print(run_verification(cfg, P("verify")).to_string(index=False))
 
+    def s_evaluation():
+        from nodes_lib import evaluation
+        rows = evaluation.evaluation_rows(cfg, state["rows"])
+        res = evaluation.process_rows(cfg, rows, state["index"], P("evaluation", "w000"))
+        assert not res["failed"], res["failed"]
+        print(evaluation.pack(cfg, P("evaluation_pack")))
+
     ok = True
     try:
         for name, fn in (("import_modal_app", s_import_modal_app),
                          ("download", s_download),
                          ("preprocess", s_preprocess),
-                         ("verify", s_verify)):
+                         ("verify", s_verify),
+                         ("evaluation", s_evaluation)):
             stage(name, fn)
     except Exception:
         ok = False
