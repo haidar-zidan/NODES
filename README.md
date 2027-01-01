@@ -350,8 +350,9 @@ dependency fails the build instead of the first job.
 
 ## Changes in version 2.0.0
 
-The files on Kaggle are still those of version 1. They will be replaced once the
-dataset has been rebuilt with this version.
+The dataset on
+[Kaggle](https://www.kaggle.com/datasets/zidanhaidar/lidc-idri-preprocessed-lung-nodule-segmentation)
+is this version since 2 January 2027. It was built with commit `e6b1d08`.
 
 - Readers are counted instead of annotations. Two nodules had three annotations
   from only two readers and no longer qualify, so 933 nodules remain. One patient,
@@ -362,7 +363,8 @@ dataset has been rebuilt with this version.
   and adds 18 slices whose cross-section had fallen below the area criterion or
   vanished.
 - Ratings and diameters count every reader once too. Six retained nodules get a
-  higher rating, which changes `malignancy_max` on 95 slices.
+  higher rating, which changes `malignancy_max` on 83 slices. Twelve of the 18 added
+  slices carry such a rating too.
 - Negative slices no longer show a marked nodule < 3 mm. 100 of the 1,280 were
   replaced.
 - The dataset now has 6,975 slices, 5,695 of them with a nodule, from 669

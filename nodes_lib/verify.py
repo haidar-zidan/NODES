@@ -248,9 +248,10 @@ def run_verification(cfg, progress):
         ";".join(scans.loc[off & used, "patient_id"][:20]))
     add("16c_other_scans_off_the_contours", int((off & ~used).sum()), "", None,
         ";".join(scans.loc[off & ~used, "patient_id"][:20]))
-    axial = scans["orientation"] == "1 0 0 0 1 0"
-    add("16d_released_scans_not_axial", int((~axial & used).sum()), "", None,
-        ";".join(scans.loc[~axial & used, "patient_id"][:20]))
+    # Prone scans are axial too, but their images are turned by 180 degrees.
+    standard = scans["orientation"] == "1 0 0 0 1 0"
+    add("16d_released_scans_in_other_orientation", int((~standard & used).sum()), "", None,
+        ";".join(scans.loc[~standard & used, "patient_id"][:20]))
     add("16e_released_scans_unevenly_spaced", int(((scans["uniform_spacing"] == 0) & used).sum()),
         "", None, ";".join(scans.loc[(scans["uniform_spacing"] == 0) & used, "patient_id"][:20]))
 
